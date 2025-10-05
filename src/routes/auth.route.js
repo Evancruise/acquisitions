@@ -39,7 +39,8 @@ import { register,
         homepage,
         processing,
         lang_get,
-        generate_qr} from '#controllers/auth.controller.js';
+        generate_qr,
+        check_has_login} from '#controllers/auth.controller.js';
 // import { authenticateToken, authorizeRoles } from '#middleware/users.middleware.js';
 // import { sign } from 'jsonwebtoken';
 import multer from "multer";
@@ -72,6 +73,7 @@ router.get("/generate_qr", generate_qr);
 router.get("/homepage", homepage);
 router.post("/processing", processing);
 router.get("/scan_result", scan_result);
+router.get("/status/:qr_token", check_has_login);
 
 router.get("/dashboard", dashboard);
 router.get("/record", record);

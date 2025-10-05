@@ -10,6 +10,7 @@ import { createUser,
          createTempUser} from "#services/auth.service.js";
 import { createRecord, deleteRecord, updateRecord, recoverRecord, deleteDiscardRecord } from "#src/services/records.service.js";
 import { signupSchema, signinSchema } from "#validations/auth.validation.js";
+import { WebSocketServer } from "ws";
 import bcrypt from 'bcrypt';
 import jwt from "jsonwebtoken";
 import logger from '#config/logger.js';
@@ -28,6 +29,7 @@ import { config, default_config } from "#config/config.js";
 import { generateToken } from "#middleware/users.middleware.js";
 import { DateTime } from "luxon";
 import { v4 as uuidv4 } from "uuid";
+import { activeSockets } from "#config/socketmanager.js";
 
 const upload = multer({ dest: "uploads/" });
 const upload_gb = multer({ dest: "uploads_gb/" });
@@ -1115,6 +1117,7 @@ export const generate_qr = async (req, res) => {
     const qrImage = await QRCode.toDataURL(url);
 
     return res.status(201).json({
+        qr_token,
         qrImage
     });
 };
@@ -1148,6 +1151,13 @@ export const scan_result = async (req, res) => {
         { expiresIn: config.expireTime }
       );
 
+      const ws = activeSockets.get(qrContent);
+      if (ws && ws.readyState === ws.OPEN) {
+          ws.send(JSON.stringify({ type: "authenticated", token }));
+          activeSockets.delete(qrContent);
+          logger.info(`📡 WebSocket通知已發送 (${qrContent})`);
+      }
+
       res.cookie("token", token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
@@ -1180,6 +1190,22 @@ export const scan_result = async (req, res) => {
     } catch (err) {
       console.error("Scan result error:", err);
       res.status(500).json({ success: false, message: "伺服器錯誤" });
+    }
+};
+
+export const check_has_login = async (req, res) => {
+    try {
+        const { qr_token } = req.params;
+        const { rows } = await sql`SELECT is_used, expired_at FROM users WHERE qr_token = ${qr_token}`;
+        const record = rows[0];
+
+        if (!record) return res.status(404).json({ success: false, message: "Token 不存在" });
+
+        const expired = Date.now() > new Date(record.expired_at).getTime();
+        return res.status(201).json({ success: true, is_used: record.is_used, expired });
+    } catch (err) {
+        logger.error("❌ Status check error:", err);
+        return res.status(500).json({ success: false, message: "伺服器錯誤" });
     }
 };
 

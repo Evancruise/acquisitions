@@ -19,9 +19,11 @@ import i18nextMiddleware from "i18next-http-middleware";
 import Backend from "i18next-fs-backend";
 
 import dotenv from "dotenv";
+import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 import { homepage, loginPage } from '#controllers/auth.controller.js';
+import { initWebSocket } from '#config/socketmanager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,6 +31,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config();
 
 const app = express();
+const server = http.createServer(app);
 
 i18next
     .use(Backend) 
@@ -74,6 +77,8 @@ app.set("views", path.join(__dirname, "views"));
 
 app.use(expressLayouts);
 app.set("layout", "layout"); // 預設母版 layout.ejs
+
+initWebSocket(server);
 
 app.get('/health', (req, res) => {
     res.status(200).json({ status: 'OK', timestamp: new Date().toISOString(), uptime: process.uptime() });

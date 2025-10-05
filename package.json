@@ -20,6 +20,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "vercel": "vercel dev",
+    "vercel:prod": "vercel --prod",
     "dev:docker": "node scripts/dev.js",
     "prod:docker": "node scripts/prod.js",
     "node": "node src/index.js",
@@ -80,6 +81,7 @@
     "multer": "^2.0.2",
     "qrcode": "^1.5.4",
     "supertest": "^7.1.4",
-    "uuid": "^13.0.0"
+    "uuid": "^13.0.0",
+    "ws": "^8.18.3"
   }
 }

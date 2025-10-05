@@ -12,6 +12,8 @@ console.log("patientForm:", patientForm);
 
 const canvas = document.getElementById("snapshot");
 const ctx = canvas.getContext("2d");
+let countdown = 30;
+let ws;
 
 /*
 const video = document.getElementById("camera");
@@ -98,11 +100,45 @@ function stopCamera() {
 }
 */
 
+function connectWebSocket(token) {
+  if (ws) ws.close();
+  ws = new WebSocket(`wss://${window.location.host}`);
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: "register", qr_token: token }));
+  };
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.type === "authenticated") {
+      document.getElementById("status").innerText = "✅ 登入成功！";
+      setTimeout(() => window.location.href = "/api/auth/dashboard", 1500);
+    }
+  };
+}
+
 async function loadQRCode() {
     const res = await fetch("/api/auth/generate_qr");
     const data = await res.json();
+    countdown = 30;
+
+    let qrToken = data.qr_token;
     document.getElementById("qrImage").src = data.qrImage;
+    document.getElementById("status").innerText = "等待掃描...";
+
     // 這裡 data.token 就是病患要掃的內容
+    connectWebSocket(qrToken);
+}
+
+async function checkStatus() {
+    if (!qrToken) return;
+    const res = await fetch(`/api/auth/status/${qrToken}`);
+    const data = await res.json();
+    if (data.is_used) {
+        document.getElementById("status").innerText = "✅ 已掃描登入成功！";
+        setTimeout(() => window.location.href = "/dashboard", 1500);
+    } else if (data.expired) {
+        document.getElementById("status").innerText = "⚠️ QR Code 已過期，重新載入中...";
+        await fetchQR();
+    }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -139,6 +175,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
         console.log(`patient_div.classList: ${patient_div.classList}`);
         console.log(`professor_div.classList: ${professor_div.classList}`);
+
+        setInterval(() => {
+            countdown--;
+            if (countdown <= 0) {
+                document.getElementById("countdown").innerText = `QR Code 將於 0s 後更新`;
+                loadQRCode();
+            } else {
+                document.getElementById("countdown").innerText = `QR Code 將於 ${countdown}s 後更新`;
+            }
+        }, 1000);
 
         if (patient_div && !patient_div.classList.contains("hidden")) {
             console.log(`patientForm event`);
