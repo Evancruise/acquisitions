@@ -29,7 +29,8 @@ import { config, default_config } from "#config/config.js";
 import { generateToken } from "#middleware/users.middleware.js";
 import { DateTime } from "luxon";
 import { v4 as uuidv4 } from "uuid";
-import { activeSockets } from "#config/socketmanager.js";
+// import { activeSockets } from "#config/socketmanager.js";
+import { redis_publisher, redis_subscriber } from "#src/config/redisclient.js";
 
 const upload = multer({ dest: "uploads/" });
 const upload_gb = multer({ dest: "uploads_gb/" });
@@ -1150,13 +1151,16 @@ export const scan_result = async (req, res) => {
         process.env.JWT_SECRET,
         { expiresIn: config.expireTime }
       );
-
+      
+      /*
       const ws = activeSockets.get(qrContent);
       if (ws && ws.readyState === ws.OPEN) {
           ws.send(JSON.stringify({ type: "authenticated", token }));
           activeSockets.delete(qrContent);
           logger.info(`📡 WebSocket通知已發送 (${qrContent})`);
       }
+      */
+      await redis_publisher.publish("qr_auth_notifications", JSON.stringify({ qr_token: qrContent, token }));
 
       res.cookie("token", token, {
         httpOnly: true,
@@ -1196,17 +1200,47 @@ export const scan_result = async (req, res) => {
 export const check_has_login = async (req, res) => {
     try {
         const { qr_token } = req.params;
-        const { rows } = await sql`SELECT is_used, expired_at FROM users WHERE qr_token = ${qr_token}`;
-        const record = rows[0];
+        res.setHeader("Content-Type", "text/event-stream");
+        res.setHeader("Cache-Control", "no-cache");
+        res.flushHeaders();
 
-        if (!record) return res.status(404).json({ success: false, message: "Token 不存在" });
-
-        const expired = Date.now() > new Date(record.expired_at).getTime();
-        return res.status(201).json({ success: true, is_used: record.is_used, expired });
+        redis_subscriber.on("message", (ch, msg) => {
+            const { qr_token: t, token } = JSON.parse(msg);
+            if (t === qr_token) res.write(`data: ${token}\n\n`);
+        });
+        
     } catch (err) {
         logger.error("❌ Status check error:", err);
         return res.status(500).json({ success: false, message: "伺服器錯誤" });
     }
+};
+
+export const stream_fallback = async (req, res) => {
+    const { qr_token } = req.params;
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.flushHeaders();
+
+    logger.info(`👂 SSE 連線建立 (${qr_token})`);
+
+    const handler = (channel, message) => {
+      if (channel === "qr_auth_notifications") {
+        const data = JSON.parse(message);
+        if (data.qr_token === qr_token) {
+          res.write(`data: ${JSON.stringify(data)}\n\n`);
+          redis_subscriber.removeListener("message", handler);
+        }
+      }
+    };
+
+    redis_subscriber.on("message", handler);
+
+    req.on("close", () => {
+      redis_subscriber.removeListener("message", handler);
+      res.end();
+      logger.info(`SSE 關閉 (${qr_token})`);
+    });
 };
 
 export const recycle_bin = async (req, res) => {

@@ -21,6 +21,7 @@ import Backend from "i18next-fs-backend";
 import dotenv from "dotenv";
 import http from "http";
 import path from "path";
+import { WebSocketServer } from "ws";
 import { fileURLToPath } from "url";
 import { homepage, loginPage } from '#controllers/auth.controller.js';
 import { initWebSocket } from '#config/socketmanager.js';
@@ -32,6 +33,13 @@ dotenv.config();
 
 const app = express();
 const server = http.createServer(app);
+const wss = new WebSocketServer({ server });
+
+wss.on("connection", (ws) => {
+  console.log("🌐 New WebSocket client connected!");
+  ws.on("message", (msg) => console.log("Client says:", msg.toString()));
+  ws.send("👋 Hello from server!");
+});
 
 i18next
     .use(Backend) 
